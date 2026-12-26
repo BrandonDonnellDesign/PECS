@@ -107,21 +107,17 @@ Treat family sharing as requiring a security review before exposing the project 
 
 ## Google OAuth Setup (Optional)
 
-1. Go to [Google Cloud Console](https://console.cloud.google.com)
-2. Create a new project or select existing
-3. Enable Google+ API
-4. Create OAuth 2.0 credentials
-5. Add authorized origins:
-   - `http://localhost:3000` (development)
-   - `https://your-domain.com` (production)
-6. Add authorized redirect URIs:
-   - `http://localhost:3000/auth/callback`
-   - `https://your-domain.com/auth/callback`
-7. Copy Client ID and Client Secret
-8. In Supabase Dashboard → Authentication → Providers:
-   - Enable Google
-   - Add Client ID and Client Secret
-   - Save
+Google sign-in is handled by Supabase Auth.
+
+1. In [Google Cloud Console](https://console.cloud.google.com), configure the OAuth consent screen.
+2. Create an OAuth 2.0 client ID for a web application.
+3. Add your app origins (for example, `http://localhost:3000` and your production origin) as authorized JavaScript origins.
+4. In Supabase Dashboard → Authentication → Providers → Google, enable Google and copy the Supabase callback URL shown in that provider's setup instructions.
+5. Add that **Supabase callback URL** (typically `https://<project-ref>.supabase.co/auth/v1/callback`) to the Google OAuth client's authorized redirect URIs. Do not use your app's `/auth/callback` route as the Google provider callback.
+6. Paste the Google client ID and client secret into the Supabase Google provider settings and save.
+7. In Supabase Authentication → URL Configuration, set the Site URL to your app origin and add your local and production origins to the redirect allow list. The app redirects back to the current site origin after Google sign-in.
+
+Keep the Google client secret in Supabase provider settings; never add it to `.env.local` or browser code.
 
 ## Deployment
 
