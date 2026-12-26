@@ -70,14 +70,23 @@ CREATE POLICY "Family admins can update member roles"
   FOR UPDATE
   TO authenticated
   USING (
-    public.has_family_group_role(family_group_id, ARRAY['owner', 'admin'])
-    AND (role <> 'owner' OR public.has_family_group_role(family_group_id, ARRAY['owner']))
+    role <> 'owner'
+    AND (
+      public.has_family_group_role(family_group_id, ARRAY['owner'])
+      OR (
+        public.has_family_group_role(family_group_id, ARRAY['admin'])
+        AND role = 'member'
+      )
+    )
   )
   WITH CHECK (
-    public.has_family_group_role(family_group_id, ARRAY['owner'])
-    OR (
-      public.has_family_group_role(family_group_id, ARRAY['admin'])
-      AND role = 'member'
+    role IN ('admin', 'member')
+    AND (
+      public.has_family_group_role(family_group_id, ARRAY['owner'])
+      OR (
+        public.has_family_group_role(family_group_id, ARRAY['admin'])
+        AND role = 'member'
+      )
     )
   );
 
@@ -212,9 +221,12 @@ BEGIN
 
   INSERT INTO public.family_members (family_group_id, user_id, role)
   VALUES (p_family_group_id, p_user_id, p_role)
-  ON CONFLICT (family_group_id, user_id) DO UPDATE
-    SET role = EXCLUDED.role
+  ON CONFLICT (family_group_id, user_id) DO NOTHING
   RETURNING id INTO new_member_id;
+
+  IF new_member_id IS NULL THEN
+    RAISE EXCEPTION 'User is already a member of this family group';
+  END IF;
 
   RETURN new_member_id;
 END;
@@ -309,8 +321,11 @@ BEGIN
     AND user_id = caller_id;
 
   IF caller_role IS NULL
-     OR (caller_role <> 'owner' AND caller_role <> 'admin')
-     OR target_member.role = 'owner' THEN
+     OR target_member.role = 'owner'
+     OR (
+       caller_role <> 'owner'
+       AND (caller_role <> 'admin' OR target_member.role <> 'member')
+     ) THEN
     RAISE EXCEPTION 'You do not have permission to remove this member';
   END IF;
 
