@@ -78,7 +78,7 @@ Open [http://localhost:3000](http://localhost:3000)
 
 ### Security note about family membership
 
-The latest migration re-enables row-level security on `family_members`. Authenticated users can read memberships for groups they belong to; direct table writes are restricted, and role changes are limited by database policies. Group creation, member addition/removal, and invite redemption use SECURITY DEFINER functions that bind the acting identity to `auth.uid()`.
+The latest migration re-enables row-level security on `family_members`. Authenticated users can read memberships for groups they belong to; direct table writes are restricted, and role changes are controlled by owners, while admins can manage ordinary member accounts. Group creation, member addition/removal, and invite redemption use SECURITY DEFINER functions that bind the acting identity to `auth.uid()`.
 
 Invite codes are visible only to group owners and admins. Invite redemption is performed through the database function rather than exposing all active codes to every signed-in user.
 
@@ -194,7 +194,7 @@ Privileged membership operations use `SECURITY DEFINER` functions with caller id
 ### `family_members` Table
 - **RLS:** Enabled.
 - **Read access:** Authenticated users can read memberships only for groups they belong to.
-- **Writes:** Direct insert/delete access is revoked. The client can update only the `role` column, subject to owner/admin policies.
+- **Writes:** Direct insert/delete access is revoked. The client can update only the `role` column; owners control role changes, while admins can manage ordinary member accounts.
 - **Privileged operations:** Group creation, member addition/removal, and invite redemption use SECURITY DEFINER functions that verify the caller against `auth.uid()`.
 
 ### `family_group_invites` Table
