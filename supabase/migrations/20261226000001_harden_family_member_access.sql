@@ -60,7 +60,8 @@ CREATE POLICY "Family members can read their group memberships"
 
 -- The application only changes a member's role directly. Column-level grants
 -- prevent callers from moving membership rows between users or groups.
-REVOKE INSERT, UPDATE, DELETE ON TABLE public.family_members FROM anon, authenticated;
+REVOKE ALL ON TABLE public.family_members FROM PUBLIC, anon;
+REVOKE INSERT, UPDATE, DELETE ON TABLE public.family_members FROM authenticated;
 GRANT SELECT ON TABLE public.family_members TO authenticated;
 GRANT UPDATE (role) ON TABLE public.family_members TO authenticated;
 
@@ -100,6 +101,9 @@ CREATE POLICY "Family members can view profiles in their groups"
 -- Invite codes must not be globally readable. Joining is handled by the
 -- SECURITY DEFINER join function below; only group admins can list their codes.
 ALTER TABLE public.family_group_invites ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.family_group_invites FROM PUBLIC, anon;
+REVOKE ALL ON TABLE public.family_group_invites FROM authenticated;
+GRANT SELECT, INSERT, DELETE ON TABLE public.family_group_invites TO authenticated;
 DROP POLICY IF EXISTS "Anyone can read invite codes" ON public.family_group_invites;
 DROP POLICY IF EXISTS "Authenticated users can create invite codes" ON public.family_group_invites;
 DROP POLICY IF EXISTS "Users can delete their own invite codes" ON public.family_group_invites;
@@ -323,3 +327,6 @@ GRANT EXECUTE ON FUNCTION public.create_family_group_with_owner(text, uuid) TO a
 GRANT EXECUTE ON FUNCTION public.add_family_member(uuid, uuid, text, uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.join_group_with_code(text, uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.remove_family_member(uuid, uuid) TO authenticated;
+
+REVOKE ALL ON FUNCTION public.generate_invite_code() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.generate_invite_code() TO authenticated;
