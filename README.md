@@ -1,6 +1,6 @@
 # PECS Creator - Communication Board Builder
 
-A modern, accessible PECS (Picture Exchange Communication System) board creator with cloud sync, family sharing, and real-time collaboration.
+An accessible PECS (Picture Exchange Communication System) board creator for building visual communication boards. It supports local browser storage and optional Supabase-backed sign-in, cloud sync, and family groups.
 
 ## Features
 
@@ -40,7 +40,7 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
 
 ### 3. Apply Database Migrations
 
-**⚠️ IMPORTANT:** You must apply migrations before the app will work!
+**Note:** Supabase is optional for local board creation. Without Supabase environment variables, the app uses browser local storage; sign-in, cloud sync, and family sharing require Supabase and the migrations below.
 
 **Option A: Using Supabase CLI**
 ```bash
@@ -57,6 +57,7 @@ supabase db push
    - `20241130000011_add_helper_functions.sql`
    - `20241202000001_add_invite_system.sql`
    - `20241202000002_enable_rls_with_invite_system.sql`
+   - `20261226000001_harden_family_member_access.sql`
 
 ### 4. Run the App
 ```bash
@@ -72,19 +73,16 @@ Open [http://localhost:3000](http://localhost:3000)
 **Fix:** Apply migrations (see step 3 above)
 
 ### Error: "infinite recursion detected in policy"
-**Cause:** Old RLS policies from previous setup  
-**Fix:** Apply the latest migrations - they disable RLS on `family_members` to prevent recursion
+**Cause:** An older database policy set may still be installed.  
+**Fix:** Apply the migrations in order, including `20261226000001_harden_family_member_access.sql`, which uses narrowly scoped SECURITY DEFINER helpers to avoid recursive membership-policy checks.
 
-### Why is RLS disabled on family_members?
-RLS policies on `family_members` cause infinite recursion because they need to check `family_members` to verify membership, which triggers the policy again.
+### Security note about family membership
 
-**Solution:** We use `SECURITY DEFINER` functions that:
-- Bypass RLS (no recursion)
-- Have built-in permission checks
-- Control all access to family_members
-- Are more secure than RLS policies
+The latest migration re-enables row-level security on `family_members`. Authenticated users can read memberships for groups they belong to; direct table writes are restricted, and role changes are controlled by owners, while admins can manage ordinary member accounts. Group creation, member addition/removal, and invite redemption use SECURITY DEFINER functions that bind the acting identity to `auth.uid()`.
 
-This is the recommended PostgreSQL approach for this scenario.
+Invite codes are visible only to group owners and admins. Invite redemption is performed through the database function rather than exposing all active codes to every signed-in user.
+
+Apply the new migration to a staging Supabase project first and test membership reads, role changes, invite creation/redemption, member removal, and group deletion with separate owner, admin, member, and unrelated accounts before applying it to production.
 
 ## Using the App
 
@@ -112,21 +110,17 @@ This is the recommended PostgreSQL approach for this scenario.
 
 ## Google OAuth Setup (Optional)
 
-1. Go to [Google Cloud Console](https://console.cloud.google.com)
-2. Create a new project or select existing
-3. Enable Google+ API
-4. Create OAuth 2.0 credentials
-5. Add authorized origins:
-   - `http://localhost:3000` (development)
-   - `https://your-domain.com` (production)
-6. Add authorized redirect URIs:
-   - `http://localhost:3000/auth/callback`
-   - `https://your-domain.com/auth/callback`
-7. Copy Client ID and Client Secret
-8. In Supabase Dashboard → Authentication → Providers:
-   - Enable Google
-   - Add Client ID and Client Secret
-   - Save
+Google sign-in is handled by Supabase Auth.
+
+1. In [Google Cloud Console](https://console.cloud.google.com), configure the OAuth consent screen.
+2. Create an OAuth 2.0 client ID for a web application.
+3. Add your app origins (for example, `http://localhost:3000` and your production origin) as authorized JavaScript origins.
+4. In Supabase Dashboard → Authentication → Providers → Google, enable Google and copy the Supabase callback URL shown in that provider's setup instructions.
+5. Add that **Supabase callback URL** (typically `https://<project-ref>.supabase.co/auth/v1/callback`) to the Google OAuth client's authorized redirect URIs. Do not use your app's `/auth/callback` route as the Google provider callback.
+6. Paste the Google client ID and client secret into the Supabase Google provider settings and save.
+7. In Supabase Authentication → URL Configuration, set the Site URL to your app origin and add your local and production origins to the redirect allow list. The app redirects back to the current site origin after Google sign-in.
+
+Keep the Google client secret in Supabase provider settings; never add it to `.env.local` or browser code.
 
 ## Deployment
 
@@ -150,7 +144,7 @@ After deployment, update redirect URLs in:
 ## Tech Stack
 
 - **Framework:** Next.js 16 with Turbopack
-- **Database:** Supabase (PostgreSQL)
+- **Database:** Supabase (PostgreSQL), optional for local-only use
 - **Authentication:** Supabase Auth with Google OAuth
 - **Styling:** Tailwind CSS
 - **Icons:** Lucide React
@@ -184,7 +178,7 @@ pecs-creator/
 - `profiles` - User profiles
 - `boards` - PECS boards
 - `family_groups` - Family groups for sharing
-- `family_members` - Group membership (RLS disabled)
+- `family_members` - Group membership (RLS enabled; group-scoped access)
 - `family_group_invites` - Invite codes (RLS enabled)
 
 ### Key Functions
@@ -193,28 +187,23 @@ pecs-creator/
 - `join_group_with_code()` - Join group with code
 - `remove_family_member()` - Remove member from group
 
-All functions use `SECURITY DEFINER` to bypass RLS and enforce permissions.
+Privileged membership operations use `SECURITY DEFINER` functions with caller identity checks. Read access is controlled by RLS policies.
 
 ## Security Model
 
-### family_members Table
-- **RLS:** Disabled (prevents infinite recursion)
-- **Access:** Only through `SECURITY DEFINER` functions
-- **Security:** Functions validate permissions before operations
+### `family_members` Table
+- **RLS:** Enabled.
+- **Read access:** Authenticated users can read memberships only for groups they belong to.
+- **Writes:** Direct insert/delete access is revoked. The client can update only the `role` column; owners control role changes, while admins can manage ordinary member accounts.
+- **Privileged operations:** Group creation, member addition/removal, and invite redemption use SECURITY DEFINER functions that verify the caller against `auth.uid()`.
 
-### family_group_invites Table
-- **RLS:** Enabled
-- **Policies:**
-  - Anyone can read valid invite codes
-  - Users can create codes for their groups
-  - Users can delete their own codes
+### `family_group_invites` Table
+- **RLS:** Enabled.
+- **Read access:** Limited to owners and admins of the associated group.
+- **Create/delete:** Limited to the authenticated creator, who must be an owner or admin.
+- **Redemption:** Performed through `join_group_with_code()`, which uses the authenticated user ID rather than trusting a caller-supplied ID.
 
-### Why This Is Secure
-1. All access goes through controlled functions
-2. Functions have built-in permission checks
-3. No direct table access from application
-4. Audit trail through function calls
-5. No infinite recursion issues
+The hardening migration is checked into the repository but is not automatically applied to a hosted Supabase project by this README update. Test it against a staging database with separate owner, admin, member, and unrelated accounts before production rollout.
 
 ## Troubleshooting
 
