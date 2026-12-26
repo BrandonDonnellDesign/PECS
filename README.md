@@ -207,7 +207,7 @@ All functions use `SECURITY DEFINER` to bypass RLS and enforce permissions.
 ### Current security status
 - `family_members` has RLS disabled in the checked-in migration.
 - Some application methods query or update `family_members` directly from the browser.
-- Some RPC functions use SECURITY DEFINER; their presence does not protect direct table access.
+- Some RPC functions use SECURITY DEFINER, but the current helper signatures also accept caller-supplied user IDs (for example, the join and membership helper functions). Those functions should verify the supplied identity against `auth.uid()` and enforce the caller's group role inside the database. Their presence does not protect direct table access.
 - Review and test the complete access model before production use.
 
 ## Troubleshooting
