@@ -57,6 +57,7 @@ supabase db push
    - `20241130000011_add_helper_functions.sql`
    - `20241202000001_add_invite_system.sql`
    - `20241202000002_enable_rls_with_invite_system.sql`
+   - `20261226000001_harden_family_member_access.sql`
 
 ### 4. Run the App
 ```bash
@@ -72,14 +73,16 @@ Open [http://localhost:3000](http://localhost:3000)
 **Fix:** Apply migrations (see step 3 above)
 
 ### Error: "infinite recursion detected in policy"
-**Cause:** Old RLS policies from previous setup  
-**Fix:** Apply the latest migrations - they disable RLS on `family_members` to prevent recursion
+**Cause:** An older database policy set may still be installed.  
+**Fix:** Apply the migrations in order, including `20261226000001_harden_family_member_access.sql`, which uses narrowly scoped SECURITY DEFINER helpers to avoid recursive membership-policy checks.
 
 ### Security note about family membership
 
-The current migration disables row-level security on `family_members` to avoid recursive policies. The application also contains direct client-side reads and updates against this table, while the README's earlier description implied that every operation used permission-checked database functions. Those statements do not match the current code.
+The latest migration re-enables row-level security on `family_members`. Authenticated users can read memberships for groups they belong to; direct table writes are restricted, and role changes are limited by database policies. Group creation, member addition/removal, and invite redemption use SECURITY DEFINER functions that bind the acting identity to `auth.uid()`.
 
-Treat family sharing as requiring a security review before exposing the project to untrusted users. In particular, re-enable a safe access-control model (for example, narrowly scoped policies backed by carefully validated SECURITY DEFINER helpers) and test membership reads, role changes, invite redemption, and group deletion using separate test accounts. Do not assume the disabled-RLS arrangement is secure simply because some write operations use RPC functions.
+Invite codes are visible only to group owners and admins. Invite redemption is performed through the database function rather than exposing all active codes to every signed-in user.
+
+Apply the new migration to a staging Supabase project first and test membership reads, role changes, invite creation/redemption, member removal, and group deletion with separate owner, admin, member, and unrelated accounts before applying it to production.
 
 ## Using the App
 
@@ -175,7 +178,7 @@ pecs-creator/
 - `profiles` - User profiles
 - `boards` - PECS boards
 - `family_groups` - Family groups for sharing
-- `family_members` - Group membership (RLS disabled)
+- `family_members` - Group membership (RLS enabled; group-scoped access)
 - `family_group_invites` - Invite codes (RLS enabled)
 
 ### Key Functions
@@ -184,27 +187,23 @@ pecs-creator/
 - `join_group_with_code()` - Join group with code
 - `remove_family_member()` - Remove member from group
 
-All functions use `SECURITY DEFINER` to bypass RLS and enforce permissions.
+Privileged membership operations use `SECURITY DEFINER` functions with caller identity checks. Read access is controlled by RLS policies.
 
 ## Security Model
 
-### family_members Table
-- **RLS:** Disabled (prevents infinite recursion)
-- **Access:** Only through `SECURITY DEFINER` functions
-- **Security:** Functions validate permissions before operations
+### `family_members` Table
+- **RLS:** Enabled.
+- **Read access:** Authenticated users can read memberships only for groups they belong to.
+- **Writes:** Direct insert/delete access is revoked. The client can update only the `role` column, subject to owner/admin policies.
+- **Privileged operations:** Group creation, member addition/removal, and invite redemption use SECURITY DEFINER functions that verify the caller against `auth.uid()`.
 
-### family_group_invites Table
-- **RLS:** Enabled
-- **Policies:**
-  - Anyone can read valid invite codes
-  - Users can create codes for their groups
-  - Users can delete their own codes
+### `family_group_invites` Table
+- **RLS:** Enabled.
+- **Read access:** Limited to owners and admins of the associated group.
+- **Create/delete:** Limited to the authenticated creator, who must be an owner or admin.
+- **Redemption:** Performed through `join_group_with_code()`, which uses the authenticated user ID rather than trusting a caller-supplied ID.
 
-### Current security status
-- `family_members` has RLS disabled in the checked-in migration.
-- Some application methods query or update `family_members` directly from the browser.
-- Some RPC functions use SECURITY DEFINER, but all such functions still need an explicit review to ensure the caller identity is bound to `auth.uid()` and group permissions are enforced inside the database. Their presence does not protect direct table access.
-- Review and test the complete access model before production use.
+The hardening migration is checked into the repository but is not automatically applied to a hosted Supabase project by this README update. Test it against a staging database with separate owner, admin, member, and unrelated accounts before production rollout.
 
 ## Troubleshooting
 
