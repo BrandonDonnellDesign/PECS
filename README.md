@@ -1,6 +1,6 @@
 # PECS Creator - Communication Board Builder
 
-A modern, accessible PECS (Picture Exchange Communication System) board creator with cloud sync, family sharing, and real-time collaboration.
+An accessible PECS (Picture Exchange Communication System) board creator for building visual communication boards. It supports local browser storage and optional Supabase-backed sign-in, cloud sync, and family groups.
 
 ## Features
 
@@ -40,7 +40,7 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
 
 ### 3. Apply Database Migrations
 
-**⚠️ IMPORTANT:** You must apply migrations before the app will work!
+**Note:** Supabase is optional for local board creation. Without Supabase environment variables, the app uses browser local storage; sign-in, cloud sync, and family sharing require Supabase and the migrations below.
 
 **Option A: Using Supabase CLI**
 ```bash
@@ -75,16 +75,11 @@ Open [http://localhost:3000](http://localhost:3000)
 **Cause:** Old RLS policies from previous setup  
 **Fix:** Apply the latest migrations - they disable RLS on `family_members` to prevent recursion
 
-### Why is RLS disabled on family_members?
-RLS policies on `family_members` cause infinite recursion because they need to check `family_members` to verify membership, which triggers the policy again.
+### Security note about family membership
 
-**Solution:** We use `SECURITY DEFINER` functions that:
-- Bypass RLS (no recursion)
-- Have built-in permission checks
-- Control all access to family_members
-- Are more secure than RLS policies
+The current migration disables row-level security on `family_members` to avoid recursive policies. The application also contains direct client-side reads and updates against this table, while the README's earlier description implied that every operation used permission-checked database functions. Those statements do not match the current code.
 
-This is the recommended PostgreSQL approach for this scenario.
+Treat family sharing as requiring a security review before exposing the project to untrusted users. In particular, re-enable a safe access-control model (for example, narrowly scoped policies backed by carefully validated SECURITY DEFINER helpers) and test membership reads, role changes, invite redemption, and group deletion using separate test accounts. Do not assume the disabled-RLS arrangement is secure simply because some write operations use RPC functions.
 
 ## Using the App
 
@@ -150,7 +145,7 @@ After deployment, update redirect URLs in:
 ## Tech Stack
 
 - **Framework:** Next.js 16 with Turbopack
-- **Database:** Supabase (PostgreSQL)
+- **Database:** Supabase (PostgreSQL), optional for local-only use
 - **Authentication:** Supabase Auth with Google OAuth
 - **Styling:** Tailwind CSS
 - **Icons:** Lucide React
@@ -209,12 +204,11 @@ All functions use `SECURITY DEFINER` to bypass RLS and enforce permissions.
   - Users can create codes for their groups
   - Users can delete their own codes
 
-### Why This Is Secure
-1. All access goes through controlled functions
-2. Functions have built-in permission checks
-3. No direct table access from application
-4. Audit trail through function calls
-5. No infinite recursion issues
+### Current security status
+- `family_members` has RLS disabled in the checked-in migration.
+- Some application methods query or update `family_members` directly from the browser.
+- Some RPC functions use SECURITY DEFINER; their presence does not protect direct table access.
+- Review and test the complete access model before production use.
 
 ## Troubleshooting
 
